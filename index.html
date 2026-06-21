@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>OpenProject Ticket Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root {
+    --bg: #13131f;
+    --panel: #1b1b2b;
+    --panel-border: #2a2a40;
+    --text: #cdd6f4;
+    --muted: #8a8aa8;
+    --purple: #8557e0;
+    --blue: #4d8aff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  header {
+    background: linear-gradient(90deg, var(--purple), var(--blue));
+    padding: 22px 30px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 22px;
+    color: #fff;
+    letter-spacing: 0.3px;
+  }
+  header p {
+    margin: 4px 0 0;
+    color: rgba(255,255,255,0.85);
+    font-size: 13px;
+  }
+  .container { padding: 22px 30px; }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 20px;
+    align-items: end;
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+  .field label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  select, input[type="date"], input[type="text"] {
+    background: #0f0f1a;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    min-width: 140px;
+  }
+  select:focus, input:focus { outline: 1px solid var(--purple); }
+  button#generateBtn {
+    background: linear-gradient(90deg, var(--purple), var(--blue));
+    color: #fff;
+    border: none;
+    padding: 10px 22px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    height: 38px;
+    align-self: end;
+  }
+  button#generateBtn:hover { opacity: 0.9; }
+  button#generateBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .stat-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 18px;
+  }
+  .stat-card .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat-card .value { font-size: 30px; font-weight: 700; margin-top: 6px; }
+  .stat-card.total .value { color: #fff; }
+  .stat-card.open .value { color: #4d8aff; }
+  .stat-card.bugs .value { color: #e0556a; }
+  .stat-card.overdue .value { color: #f0a830; }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .chart-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 16px;
+    min-height: 320px;
+  }
+  .chart-card.full { grid-column: 1 / -1; }
+  .chart-card h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .chart-card canvas { max-height: 280px; }
+
+  .table-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .table-card h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  #search {
+    width: 100%;
+    max-width: 320px;
+    margin-bottom: 12px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left;
+    padding: 8px 10px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--panel-border);
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+  }
+  tbody td {
+    padding: 7px 10px;
+    border-bottom: 1px solid #20202f;
+  }
+  tbody tr:hover { background: #20202f; }
+  tr.overdue td { color: #e0556a; }
+  .table-scroll { max-height: 480px; overflow-y: auto; }
+  .empty-msg { color: var(--muted); font-size: 13px; padding: 10px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>OpenProject Ticket Dashboard</h1>
+  <p>Live ticket analytics from project.intermesh.net</p>
+</header>
+
+<div class="container">
+
+  <div class="filters">
+    <div class="field">
+      <label for="project">Project</label>
+      <select id="project"></select>
+    </div>
+    <div class="field">
+      <label for="version">Bucket / Sprint</label>
+      <select id="version"><option value="">All</option></select>
+    </div>
+    <div class="field">
+      <label for="dateFrom">From</label>
+      <input type="date" id="dateFrom">
+    </div>
+    <div class="field">
+      <label for="dateTo">To</label>
+      <input type="date" id="dateTo">
+    </div>
+    <div class="field">
+      <label for="assignee">Assignee</label>
+      <select id="assignee"><option value="">All</option></select>
+    </div>
+    <div class="field">
+      <label for="accountable">Accountable</label>
+      <select id="accountable"><option value="">All</option></select>
+    </div>
+    <div class="field">
+      <label for="type">Type</label>
+      <select id="type"><option value="">All</option></select>
+    </div>
+    <div class="field">
+      <label for="priority">Priority</label>
+      <select id="priority"><option value="">All</option></select>
+    </div>
+    <button id="generateBtn">Generate</button>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card total">
+      <div class="label">Total tickets</div>
+      <div class="value" id="statTotal">-</div>
+    </div>
+    <div class="stat-card open">
+      <div class="label">Open tickets</div>
+      <div class="value" id="statOpen">-</div>
+    </div>
+    <div class="stat-card bugs">
+      <div class="label">Open bugs</div>
+      <div class="value" id="statBugs">-</div>
+    </div>
+    <div class="stat-card overdue">
+      <div class="label">Overdue</div>
+      <div class="value" id="statOverdue">-</div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card"><h3>Open tickets by month</h3><canvas id="chartOpenByMonth"></canvas></div>
+    <div class="chart-card"><h3>Open bugs by month</h3><canvas id="chartBugsByMonth"></canvas></div>
+    <div class="chart-card"><h3>By assignee (top 15)</h3><canvas id="chartAssignee"></canvas></div>
+    <div class="chart-card"><h3>By accountable (top 15)</h3><canvas id="chartAccountable"></canvas></div>
+    <div class="chart-card"><h3>Status breakdown</h3><canvas id="chartStatus"></canvas></div>
+    <div class="chart-card"><h3>Type breakdown</h3><canvas id="chartType"></canvas></div>
+    <div class="chart-card"><h3>Priority</h3><canvas id="chartPriority"></canvas></div>
+    <div class="chart-card full"><h3>By bucket / version</h3><canvas id="chartVersion"></canvas></div>
+  </div>
+
+  <div class="table-card">
+    <h3>Tickets</h3>
+    <input type="text" id="search" placeholder="Search by ID or subject...">
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>Subject</th><th>Status</th><th>Type</th>
+            <th>Priority</th><th>Assignee</th><th>Bucket</th><th>Created</th><th>Due</th>
+          </tr>
+        </thead>
+        <tbody id="ticketBody"></tbody>
+      </table>
+      <div class="empty-msg" id="emptyMsg" style="display:none;">No tickets found.</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const COLORS = ['#8557e0', '#4d8aff', '#e0556a', '#f0a830', '#2dd4bf', '#a78bfa', '#fb923c', '#34d399', '#f472b6', '#60a5fa', '#facc15', '#94a3b8'];
+
+let charts = {};
+let allTickets = [];
+
+function $(id) { return document.getElementById(id); }
+
+function fmtDate(d) {
+  if (!d) return '-';
+  return d.slice(0, 10);
+}
+
+function setDefaultDates() {
+  const today = new Date();
+  const from = new Date(today);
+  from.setDate(from.getDate() - 7);
+  $('dateTo').value = today.toISOString().slice(0, 10);
+  $('dateFrom').value = from.toISOString().slice(0, 10);
+}
+
+function populateSelect(sel, items, placeholder) {
+  sel.innerHTML = '';
+  if (placeholder) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = placeholder;
+    sel.appendChild(opt);
+  }
+  items.forEach(item => {
+    const opt = document.createElement('option');
+    opt.value = item.id;
+    opt.textContent = item.name;
+    sel.appendChild(opt);
+  });
+}
+
+async function loadProjects() {
+  const res = await fetch('/api/projects');
+  const projects = await res.json();
+  populateSelect($('project'), projects, null);
+  if (projects.length) {
+    await loadFilters(projects[0].id);
+  }
+}
+
+async function loadFilters(projectId) {
+  const res = await fetch(`/api/filters?project_id=${projectId}`);
+  const data = await res.json();
+  populateSelect($('version'), data.versions, 'All');
+  populateSelect($('assignee'), data.assignees, 'All');
+  populateSelect($('accountable'), data.accountables, 'All');
+  populateSelect($('type'), data.types, 'All');
+  populateSelect($('priority'), data.priorities, 'All');
+}
+
+function destroyChart(key) {
+  if (charts[key]) {
+    charts[key].destroy();
+    delete charts[key];
+  }
+}
+
+function topN(obj, n) {
+  const entries = Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, n);
+  return { labels: entries.map(e => e[0]), values: entries.map(e => e[1]) };
+}
+
+function sortedMonths(obj) {
+  const entries = Object.entries(obj).sort((a, b) => a[0].localeCompare(b[0]));
+  return { labels: entries.map(e => e[0]), values: entries.map(e => e[1]) };
+}
+
+function makeBarChart(canvasId, labels, values, horizontal) {
+  const ctx = $(canvasId).getContext('2d');
+  return new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: COLORS[0],
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: horizontal ? 'y' : 'x',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8a8aa8' }, grid: { color: '#2a2a40' } },
+        y: { ticks: { color: '#8a8aa8' }, grid: { color: '#2a2a40' } },
+      },
+    },
+  });
+}
+
+function makeDoughnutChart(canvasId, labels, values) {
+  const ctx = $(canvasId).getContext('2d');
+  return new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{ data: values, backgroundColor: COLORS }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { color: '#cdd6f4', boxWidth: 12, font: { size: 11 } } } },
+    },
+  });
+}
+
+function renderCharts(data) {
+  destroyChart('openByMonth');
+  destroyChart('bugsByMonth');
+  destroyChart('assignee');
+  destroyChart('accountable');
+  destroyChart('status');
+  destroyChart('type');
+  destroyChart('priority');
+  destroyChart('version');
+
+  const openByMonth = sortedMonths(data.open_by_month);
+  charts.openByMonth = makeBarChart('chartOpenByMonth', openByMonth.labels, openByMonth.values, false);
+
+  const bugsByMonth = sortedMonths(data.bugs_by_month);
+  charts.bugsByMonth = makeBarChart('chartBugsByMonth', bugsByMonth.labels, bugsByMonth.values, false);
+
+  const assignee = topN(data.by_assignee, 15);
+  charts.assignee = makeBarChart('chartAssignee', assignee.labels, assignee.values, true);
+
+  const accountable = topN(data.by_accountable, 15);
+  charts.accountable = makeBarChart('chartAccountable', accountable.labels, accountable.values, true);
+
+  const status = topN(data.by_status, 50);
+  charts.status = makeDoughnutChart('chartStatus', status.labels, status.values);
+
+  const type = topN(data.by_type, 50);
+  charts.type = makeDoughnutChart('chartType', type.labels, type.values);
+
+  const priority = topN(data.by_priority, 50);
+  charts.priority = makeBarChart('chartPriority', priority.labels, priority.values, false);
+
+  const version = topN(data.by_version, 50);
+  charts.version = makeBarChart('chartVersion', version.labels, version.values, false);
+}
+
+function renderStats(summary) {
+  $('statTotal').textContent = summary.total;
+  $('statOpen').textContent = summary.open;
+  $('statBugs').textContent = summary.bugs_open;
+  $('statOverdue').textContent = summary.overdue;
+}
+
+function renderTable(tickets) {
+  allTickets = tickets;
+  drawTableRows(tickets);
+}
+
+function drawTableRows(tickets) {
+  const body = $('ticketBody');
+  body.innerHTML = '';
+  $('emptyMsg').style.display = tickets.length ? 'none' : 'block';
+  tickets.forEach(t => {
+    const tr = document.createElement('tr');
+    if (t.overdue) tr.className = 'overdue';
+    tr.innerHTML = `
+      <td>${t.id}</td>
+      <td>${t.subject || ''}</td>
+      <td>${t.status || ''}</td>
+      <td>${t.type || ''}</td>
+      <td>${t.priority || ''}</td>
+      <td>${t.assignee || ''}</td>
+      <td>${t.version || ''}</td>
+      <td>${fmtDate(t.createdAt)}</td>
+      <td>${fmtDate(t.dueDate)}</td>
+    `;
+    body.appendChild(tr);
+  });
+}
+
+$('search').addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase().trim();
+  if (!q) {
+    drawTableRows(allTickets);
+    return;
+  }
+  const filtered = allTickets.filter(t =>
+    String(t.id).includes(q) || (t.subject || '').toLowerCase().includes(q)
+  );
+  drawTableRows(filtered);
+});
+
+$('project').addEventListener('change', (e) => {
+  if (e.target.value) loadFilters(e.target.value);
+});
+
+$('generateBtn').addEventListener('click', generate);
+
+async function generate() {
+  const btn = $('generateBtn');
+  btn.disabled = true;
+  btn.textContent = 'Loading...';
+  try {
+    const params = new URLSearchParams();
+    const projectId = $('project').value;
+    const versionId = $('version').value;
+    const assigneeId = $('assignee').value;
+    const accountableId = $('accountable').value;
+    const typeId = $('type').value;
+    const priorityId = $('priority').value;
+
+    if (projectId) params.set('project_id', projectId);
+    if (versionId) params.set('version_id', versionId);
+    if ($('dateFrom').value) params.set('date_from', $('dateFrom').value);
+    if ($('dateTo').value) params.set('date_to', $('dateTo').value);
+    if (assigneeId) params.set('assignee_id', assigneeId);
+    if (accountableId) params.set('accountable_id', accountableId);
+    if (typeId) params.set('type_id', typeId);
+    if (priorityId) params.set('priority_id', priorityId);
+
+    const res = await fetch(`/api/tickets?${params.toString()}`);
+    const data = await res.json();
+
+    renderStats(data.summary);
+    renderCharts(data);
+    renderTable(data.tickets);
+  } catch (err) {
+    console.error(err);
+    alert('Failed to load tickets. Check the console for details.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Generate';
+  }
+}
+
+(async function init() {
+  setDefaultDates();
+  await loadProjects();
+  await generate();
+})();
+</script>
+</body>
+</html>
